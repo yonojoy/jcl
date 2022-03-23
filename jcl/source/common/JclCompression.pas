@@ -4651,6 +4651,7 @@ begin
   RegisterFormat(TJclCpioDecompressArchive);
   RegisterFormat(TJclTarDecompressArchive);
   RegisterFormat(TJclGZipDecompressArchive);
+  RegisterFormat(TJclXzDecompressArchive);
   RegisterFormat(TJclNtfsDecompressArchive);
   RegisterFormat(TJclFatDecompressArchive);
   RegisterFormat(TJclMbrDecompressArchive);
@@ -5125,6 +5126,7 @@ end;
 procedure TJclCompressionArchive.ClearItems;
 begin
   FItems.Clear;
+  FCurrentItemIndex := -1;
 end;
 
 procedure TJclCompressionArchive.ClearOperationSuccess;
@@ -6620,7 +6622,9 @@ var
   Found: Boolean;
   Data: PAnsiChar;
 begin
+  {$IFNDEF COMPILER25_UP}
   Found := False;
+  {$ENDIF ~COMPILER25_UP}
   SetLength(Result, 0);
   SevenzipCheck(Sevenzip.GetNumberOfFormats(@NumberOfFormats));
   for I := 0 to NumberOfFormats - 1 do
@@ -9618,7 +9622,7 @@ end;
 
 function TJclZipUpdateArchive.GetSupportedCompressionMethods: TJclCompressionMethods;
 begin
-  Result := [cmCopy,cmDeflate,cmDeflate64,cmBZip2,cmLZMA];
+  Result := [cmCopy,cmDeflate,cmDeflate64,cmBZip2,cmLZMA,cmPPMd];
 end;
 
 function TJclZipUpdateArchive.GetSupportedEncryptionMethods: TJclEncryptionMethods;

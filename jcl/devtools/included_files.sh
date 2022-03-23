@@ -31,6 +31,14 @@ cp ../source/include/jcl.template.inc ../source/include/jcld23win32.inc
 cp ../source/include/jcl.template.inc ../source/include/jcld23win64.inc
 cp ../source/include/jcl.template.inc ../source/include/jcld24win32.inc
 cp ../source/include/jcl.template.inc ../source/include/jcld24win64.inc
+cp ../source/include/jcl.template.inc ../source/include/jcld25win32.inc
+cp ../source/include/jcl.template.inc ../source/include/jcld25win64.inc
+cp ../source/include/jcl.template.inc ../source/include/jcld26win32.inc
+cp ../source/include/jcl.template.inc ../source/include/jcld26win64.inc
+cp ../source/include/jcl.template.inc ../source/include/jcld27win32.inc
+cp ../source/include/jcl.template.inc ../source/include/jcld27win64.inc
+cp ../source/include/jcl.template.inc ../source/include/jcld28win32.inc
+cp ../source/include/jcl.template.inc ../source/include/jcld28win64.inc
 
 
 cp ../source/include/jcl.template.inc ../source/include/jclfpc.inc

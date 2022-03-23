@@ -396,6 +396,10 @@ type
 function GetMethodTable(AClass: TClass): PMethodTable;
 function GetMethodEntry(MethodTable: PMethodTable; Index: Integer): PMethodEntry;
 
+// Function to compare if two methods/event handlers are equal
+function MethodEquals(aMethod1, aMethod2: TMethod): boolean;
+function NotifyEventEquals(aMethod1, aMethod2: TNotifyEvent): boolean;
+
 // Class Parent
 procedure SetClassParent(AClass: TClass; NewClassParent: TClass);
 function GetClassParent(AClass: TClass): TClass;
@@ -527,6 +531,7 @@ function Execute(const CommandLine: string; AbortEvent: TJclEvent;
 type
   {$IFDEF MSWINDOWS}
   TJclExecuteCmdProcessOptionBeforeResumeEvent = procedure(const ProcessInfo: TProcessInformation) of object;
+  TStartupVisibility = (svHide, svShow, svNotSet);
   {$ENDIF MSWINDOWS}
 
   TJclExecuteCmdProcessOptions = {record} class(TObject)
@@ -545,6 +550,7 @@ type
     FAutoConvertOem: Boolean;
     {$IFDEF MSWINDOWS}
     FCreateProcessFlags: DWORD;
+    FStartupVisibility: TStartupVisibility;
     FBeforeResume: TJclExecuteCmdProcessOptionBeforeResumeEvent;
     {$ENDIF MSWINDOWS}
 
@@ -569,6 +575,7 @@ type
     property AutoConvertOem: Boolean read FAutoConvertOem write FAutoConvertOem default True;
     {$IFDEF MSWINDOWS}
     property CreateProcessFlags: DWORD read FCreateProcessFlags write FCreateProcessFlags;
+    property StartupVisibility: TStartupVisibility read FStartupVisibility write FStartupVisibility;
     property BeforeResume: TJclExecuteCmdProcessOptionBeforeResumeEvent read FBeforeResume write FBeforeResume;
     {$ENDIF MSWINDOWS}
 
@@ -1505,12 +1512,6 @@ procedure SortDynArray(const ArrayPtr: Pointer; ElementSize: Cardinal; SortFunc:
 var
   TempBuf: TDynByteArray;
 
-  function ArrayItemPointer(Item: SizeInt): Pointer;
-  begin
-    Assert(Item >= 0);
-    Result := Pointer(TJclAddr(ArrayPtr) + TJclAddr(Item * SizeInt(ElementSize)));
-  end;
-
   procedure QuickSort(L, R: SizeInt);
   var
     I, J, T: SizeInt;
@@ -1521,10 +1522,10 @@ var
     repeat
       I := L;
       J := R;
-      P := ArrayItemPointer((L + R) shr 1);
+      P := Pointer(TJclAddr(ArrayPtr) + TJclAddr(((L + R) shr 1) * SizeInt(ElementSize)));
       repeat
-        IPtr := ArrayItemPointer(I);
-        JPtr := ArrayItemPointer(J);
+        IPtr := Pointer(TJclAddr(ArrayPtr) + TJclAddr(I * SizeInt(ElementSize)));
+        JPtr := Pointer(TJclAddr(ArrayPtr) + TJclAddr(J * SizeInt(ElementSize)));
         while SortFunc(IPtr, P) < 0 do
         begin
           Inc(I);
@@ -2176,6 +2177,16 @@ begin
   Result := Pointer(TJclAddr(MethodTable) + 2);
   for Index := Index downto 1 do
     Inc(TJclAddr(Result), Result^.EntrySize);
+end;
+
+function MethodEquals(aMethod1, aMethod2: TMethod): boolean;
+begin
+  Result := (aMethod1.Code = aMethod2.Code) and
+            (aMethod1.Data = aMethod2.Data);
+end;
+function NotifyEventEquals(aMethod1, aMethod2: TNotifyEvent): boolean;
+begin
+  Result := MethodEquals(TMethod(aMethod1),TMethod(aMethod2));
 end;
 
 //=== Class Parent methods ===================================================
@@ -2998,6 +3009,8 @@ var
   OutPipeInfo, ErrorPipeInfo: TPipeInfo;
   Index: Cardinal;
 {$IFDEF MSWINDOWS}
+const
+  StartupVisibilityFlags: array[TStartupVisibility] of DWORD = (SW_HIDE, SW_SHOW, SW_SHOWDEFAULT);
 var
   StartupInfo: TStartupInfo;
   ProcessInfo: TProcessInformation;
@@ -3049,8 +3062,12 @@ begin
 
   ResetMemory(StartupInfo, SizeOf(TStartupInfo));
   StartupInfo.cb := SizeOf(TStartupInfo);
-  StartupInfo.dwFlags := STARTF_USESHOWWINDOW or STARTF_USESTDHANDLES;
-  StartupInfo.wShowWindow := SW_HIDE;
+  StartupInfo.dwFlags := STARTF_USESTDHANDLES;
+  if Options.StartupVisibility <> svNotSet then
+  begin
+    StartupInfo.dwFlags := StartupInfo.dwFlags or STARTF_USESHOWWINDOW;
+    StartupInfo.wShowWindow := StartupVisibilityFlags[Options.StartupVisibility];
+  end;
   StartupInfo.hStdInput := GetStdHandle(STD_INPUT_HANDLE);
   StartupInfo.hStdOutput := OutPipeInfo.PipeWrite;
   if Options.MergeError then

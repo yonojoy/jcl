@@ -4,7 +4,7 @@
 ;    Include_Binaries    Create an installer that can install a precompiled JCL
 ;    Include_Examples    Add the Examples directory to the installer (user can then select the component)
 ;    DEBUGGING           Development. Uses fast compression (script debugging)
-;    Include_DelphiX     Include the binaries for Delphi X (X in 6..24)
+;    Include_DelphiX     Include the binaries for Delphi X (X in 6..27)
 
 #ifndef CmdLineBuild
 #define JclRoot "..\Jcl"
@@ -76,8 +76,16 @@
 #define JclLib24    JclLib
 #define   JclBpl24  JclBpl
 #define   JclHpp24  JclHpp
+#define JclLib25    JclLib
+#define   JclBpl25  JclBpl
+#define   JclHpp25  JclHpp
+#define JclLib26    JclLib
+#define   JclBpl26  JclBpl
+#define   JclHpp26  JclHpp
+#define JclLib27    JclLib
+#define   JclBpl27  JclBpl
+#define   JclHpp27  JclHpp
 #endif
-
 ;---------------------------------------------------
 
 [Setup]
@@ -278,6 +286,27 @@ Source: {#JclBpl24}\*; DestDir: "{code:GetDelphiBplDir|24}"; Components: "IDE\De
 Source: {#JclBpl24}\Win64\*; DestDir: "{code:GetDelphiBplDir|24}\Win64"; Components: "IDE\Delphi24"; Flags: ignoreversion sortfilesbyextension
 Source: {#JclHpp24}\*; DestDir: "{app}\include\d24"; Components: "IDE\Delphi24"; Flags: ignoreversion sortfilesbyextension
 #endif
+#ifdef Include_Delphi25
+; SolidBreak;
+Source: {#JclLib25}\*; DestDir: "{app}\lib\d25"; Excludes: ".svn,__history,*.txt,*.hpp"; Components: "IDE\Delphi25"; Flags: ignoreversion recursesubdirs sortfilesbyextension createallsubdirs solidbreak
+Source: {#JclBpl25}\*; DestDir: "{code:GetDelphiBplDir|25}"; Components: "IDE\Delphi25"; Flags: ignoreversion sortfilesbyextension
+Source: {#JclBpl25}\Win64\*; DestDir: "{code:GetDelphiBplDir|25}\Win64"; Components: "IDE\Delphi25"; Flags: ignoreversion sortfilesbyextension
+Source: {#JclHpp25}\*; DestDir: "{app}\include\d25"; Components: "IDE\Delphi25"; Flags: ignoreversion sortfilesbyextension
+#endif
+#ifdef Include_Delphi26
+; SolidBreak;
+Source: {#JclLib26}\*; DestDir: "{app}\lib\d26"; Excludes: ".svn,__history,*.txt,*.hpp"; Components: "IDE\Delphi26"; Flags: ignoreversion recursesubdirs sortfilesbyextension createallsubdirs solidbreak
+Source: {#JclBpl26}\*; DestDir: "{code:GetDelphiBplDir|26}"; Components: "IDE\Delphi26"; Flags: ignoreversion sortfilesbyextension
+Source: {#JclBpl26}\Win64\*; DestDir: "{code:GetDelphiBplDir|26}\Win64"; Components: "IDE\Delphi26"; Flags: ignoreversion sortfilesbyextension
+Source: {#JclHpp26}\*; DestDir: "{app}\include\d26"; Components: "IDE\Delphi26"; Flags: ignoreversion sortfilesbyextension
+#endif
+#ifdef Include_Delphi27
+; SolidBreak;
+Source: {#JclLib27}\*; DestDir: "{app}\lib\d27"; Excludes: ".svn,__history,*.txt,*.hpp"; Components: "IDE\Delphi27"; Flags: ignoreversion recursesubdirs sortfilesbyextension createallsubdirs solidbreak
+Source: {#JclBpl27}\*; DestDir: "{code:GetDelphiBplDir|27}"; Components: "IDE\Delphi27"; Flags: ignoreversion sortfilesbyextension
+Source: {#JclBpl27}\Win64\*; DestDir: "{code:GetDelphiBplDir|27}\Win64"; Components: "IDE\Delphi27"; Flags: ignoreversion sortfilesbyextension
+Source: {#JclHpp27}\*; DestDir: "{app}\include\d27"; Components: "IDE\Delphi27"; Flags: ignoreversion sortfilesbyextension
+#endif
 
 #endif
 
@@ -419,6 +448,30 @@ Root: HKCU; Subkey: "{code:GetDelphiRegKey|24}\Jedi\JCL"; ValueType: string; Val
 Root: HKCU; Subkey: "{code:GetDelphiRegKey|24}\Jedi\JCL"; ValueType: string; ValueName: "Version"; ValueData: {#JclVersionStr}; Components: "IDE\Delphi24"; Flags: uninsdeletevalue;
 Root: HKCU; Subkey: "{code:GetDelphiRegKey|24}\Globals"; ValueType: string; ValueName: "ForceEnvOptionsUpdate"; ValueData: "1"; Components: "IDE\Delphi24";
 #endif
+#ifdef Include_Delphi25
+; Delphi 10.2
+Root: HKCU; Subkey: "{code:GetDelphiRegKey|25}\Jedi\JCL"; ValueType: string; ValueName: "BplDir"; ValueData: {code:GetDelphiBplDir|25}; Components: "IDE\Delphi25"; Flags: uninsdeletevalue;
+Root: HKCU; Subkey: "{code:GetDelphiRegKey|25}\Jedi\JCL"; ValueType: string; ValueName: "DcpDir"; ValueData: {app}\lib\d25; Components: "IDE\Delphi25"; Flags: uninsdeletevalue;
+Root: HKCU; Subkey: "{code:GetDelphiRegKey|25}\Jedi\JCL"; ValueType: string; ValueName: "RootDir"; ValueData: {app}; Components: "IDE\Delphi25"; Flags: uninsdeletevalue;
+Root: HKCU; Subkey: "{code:GetDelphiRegKey|25}\Jedi\JCL"; ValueType: string; ValueName: "Version"; ValueData: {#JclVersionStr}; Components: "IDE\Delphi25"; Flags: uninsdeletevalue;
+Root: HKCU; Subkey: "{code:GetDelphiRegKey|25}\Globals"; ValueType: string; ValueName: "ForceEnvOptionsUpdate"; ValueData: "1"; Components: "IDE\Delphi25";
+#endif
+#ifdef Include_Delphi26
+; Delphi 10.3
+Root: HKCU; Subkey: "{code:GetDelphiRegKey|26}\Jedi\JCL"; ValueType: string; ValueName: "BplDir"; ValueData: {code:GetDelphiBplDir|26}; Components: "IDE\Delphi26"; Flags: uninsdeletevalue;
+Root: HKCU; Subkey: "{code:GetDelphiRegKey|26}\Jedi\JCL"; ValueType: string; ValueName: "DcpDir"; ValueData: {app}\lib\d26; Components: "IDE\Delphi26"; Flags: uninsdeletevalue;
+Root: HKCU; Subkey: "{code:GetDelphiRegKey|26}\Jedi\JCL"; ValueType: string; ValueName: "RootDir"; ValueData: {app}; Components: "IDE\Delphi26"; Flags: uninsdeletevalue;
+Root: HKCU; Subkey: "{code:GetDelphiRegKey|26}\Jedi\JCL"; ValueType: string; ValueName: "Version"; ValueData: {#JclVersionStr}; Components: "IDE\Delphi26"; Flags: uninsdeletevalue;
+Root: HKCU; Subkey: "{code:GetDelphiRegKey|26}\Globals"; ValueType: string; ValueName: "ForceEnvOptionsUpdate"; ValueData: "1"; Components: "IDE\Delphi26";
+#endif
+#ifdef Include_Delphi27
+; Delphi 10.4
+Root: HKCU; Subkey: "{code:GetDelphiRegKey|27}\Jedi\JCL"; ValueType: string; ValueName: "BplDir"; ValueData: {code:GetDelphiBplDir|27}; Components: "IDE\Delphi27"; Flags: uninsdeletevalue;
+Root: HKCU; Subkey: "{code:GetDelphiRegKey|27}\Jedi\JCL"; ValueType: string; ValueName: "DcpDir"; ValueData: {app}\lib\d27; Components: "IDE\Delphi27"; Flags: uninsdeletevalue;
+Root: HKCU; Subkey: "{code:GetDelphiRegKey|27}\Jedi\JCL"; ValueType: string; ValueName: "RootDir"; ValueData: {app}; Components: "IDE\Delphi27"; Flags: uninsdeletevalue;
+Root: HKCU; Subkey: "{code:GetDelphiRegKey|27}\Jedi\JCL"; ValueType: string; ValueName: "Version"; ValueData: {#JclVersionStr}; Components: "IDE\Delphi27"; Flags: uninsdeletevalue;
+Root: HKCU; Subkey: "{code:GetDelphiRegKey|27}\Globals"; ValueType: string; ValueName: "ForceEnvOptionsUpdate"; ValueData: "1"; Components: "IDE\Delphi27";
+#endif
 
 #endif
 
@@ -535,6 +588,27 @@ Type: files; Name: "{app}\lib\d24\win64\*"
 Type: files; Name: "{app}\lib\d24\win64\debug\*"
 Type: files; Name: "{app}\include\d24\*"
 Type: files; Name: "{code:GetDelphiBplDir|24}\Jcl*.~bpl";
+; lib\Delphi/C++Builder 10.2
+Type: files; Name: "{app}\lib\d25\win32\*"
+Type: files; Name: "{app}\lib\d25\win32\debug\*"
+Type: files; Name: "{app}\lib\d25\win64\*"
+Type: files; Name: "{app}\lib\d25\win64\debug\*"
+Type: files; Name: "{app}\include\d25\*"
+Type: files; Name: "{code:GetDelphiBplDir|25}\Jcl*.~bpl";
+; lib\Delphi/C++Builder 10.3
+Type: files; Name: "{app}\lib\d26\win32\*"
+Type: files; Name: "{app}\lib\d26\win32\debug\*"
+Type: files; Name: "{app}\lib\d26\win64\*"
+Type: files; Name: "{app}\lib\d26\win64\debug\*"
+Type: files; Name: "{app}\include\d26\*"
+Type: files; Name: "{code:GetDelphiBplDir|26}\Jcl*.~bpl";
+; lib\Delphi/C++Builder 10.4
+Type: files; Name: "{app}\lib\d27\win32\*"
+Type: files; Name: "{app}\lib\d27\win32\debug\*"
+Type: files; Name: "{app}\lib\d27\win64\*"
+Type: files; Name: "{app}\lib\d27\win64\debug\*"
+Type: files; Name: "{app}\include\d27\*"
+Type: files; Name: "{code:GetDelphiBplDir|27}\Jcl*.~bpl";
 
 [Icons]
 Name: "{group}\{cm:ProgramOnTheWeb,{#MyAppName}}"; Filename: "{#MyAppURL}"
