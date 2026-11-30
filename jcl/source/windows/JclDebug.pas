@@ -99,7 +99,7 @@ type
     FDynamicBuild: Boolean;
     FSystemModulesOnly: Boolean;
     FRefCount: Integer;
-    function GetItems(Index: Integer): TJclModuleInfo;
+    function GetItems(Index: TJclListSize): TJclModuleInfo;
     function GetModuleFromAddress(Addr: Pointer): TJclModuleInfo;
   protected
     procedure BuildModulesList;
@@ -110,7 +110,7 @@ type
     function IsSystemModuleAddress(Addr: Pointer): Boolean;
     function IsValidModuleAddress(Addr: Pointer): Boolean;
     property DynamicBuild: Boolean read FDynamicBuild;
-    property Items[Index: Integer]: TJclModuleInfo read GetItems;
+    property Items[Index: TJclListSize]: TJclModuleInfo read GetItems;
     property ModuleFromAddress[Addr: Pointer]: TJclModuleInfo read GetModuleFromAddress;
   end;
 
@@ -229,6 +229,7 @@ type
     VA: DWORD; // VA relative to (module base address + $10000)
     LineNumber: Integer;
     UnitName: PJclMapString;
+    SourceName: PJclMapString; // source file the line number was emitted for
   end;
 
   TJclMapScanner = class(TJclAbstractMapParser)
@@ -240,7 +241,7 @@ type
     FSourceNames: array of TJclMapProcName;
     FLineNumbersCnt: Integer;
     FLineNumberErrors: Integer;
-    FNewUnitFileName: PJclMapString;
+    FCurrentUnitFileName: PJclMapString;
     FCurrentUnitName: PJclMapString;
     FProcNamesCnt: Integer;
     FSegmentCnt: Integer;
@@ -248,6 +249,7 @@ type
     function IndexOfSegment(Addr: DWORD): Integer;
   protected
     function MAPAddrToVA(const Addr: DWORD): DWORD;
+    procedure BuildSourceNames;
     procedure ClassTableItem(const Address: TJclMapAddress; Len: Integer; SectionName, GroupName: PJclMapString); override;
     procedure SegmentItem(const Address: TJclMapAddress; Len: Integer; GroupName, UnitName: PJclMapString); override;
     function CanHandlePublicsByName: Boolean; override;
@@ -273,6 +275,7 @@ type
     function ProcNameFromAddr(Addr: DWORD): string; overload;
     function ProcNameFromAddr(Addr: DWORD; out Offset: Integer): string; overload;
     function SourceNameFromAddr(Addr: DWORD): string;
+    function VAFromUnitAndProcName(const UnitName, ProcName: string): DWORD;
     property LineNumberErrors: Integer read FLineNumberErrors;
     property LineNumbersCnt: Integer read FLineNumbersCnt;
     property LineNumberByIndex[Index: Integer]: TJclMapLineNumber read GetLineNumberByIndex;
@@ -310,11 +313,13 @@ type
     Addr: DWORD;
     FirstWord: Integer;
     SecondWord: Integer;
+    Text: string;
   end;
 
   TJclBinDebugScanner = class(TObject)
   private
     FCacheData: Boolean;
+    FCacheProcNames: Boolean;
     FStream: TCustomMemoryStream;
     FValidFormat: Boolean;
     FLineNumbers: array of TJclMapLineNumber;
@@ -328,7 +333,7 @@ type
     function MakePtr(A: Integer): Pointer;
     class function ReadValue(var P: Pointer; var Value: Integer): Boolean; {$IFDEF SUPPORTS_STATIC}static;{$ENDIF}
   public
-    constructor Create(AStream: TCustomMemoryStream; CacheData: Boolean);
+    constructor Create(AStream: TCustomMemoryStream; CacheData, CacheProcNames: Boolean);
     function IsModuleNameValid(const Name: TFileName): Boolean;
     function LineNumberFromAddr(Addr: DWORD): Integer; overload;
     function LineNumberFromAddr(Addr: DWORD; out Offset: Integer): Integer; overload;
@@ -339,6 +344,7 @@ type
     function SourceNameFromAddr(Addr: DWORD): string;
     property ModuleName: string read GetModuleName;
     property ValidFormat: Boolean read FValidFormat;
+    function VAFromUnitAndProcName(const UnitName, ProcName: string): DWORD;
   end;
 
 function ConvertMapFileToJdbgFile(const MapFileName: TFileName): Boolean; overload;
@@ -475,10 +481,12 @@ type
     function GetFileName: TFileName;
   protected
     function VAFromAddr(const Addr: Pointer): DWORD; virtual;
+    function AddrFromVA(const VA: DWORD): Pointer; virtual;
   public
     constructor Create(AModule: HMODULE); virtual;
     function InitializeSource: Boolean; virtual; abstract;
     function GetLocationInfo(const Addr: Pointer; out Info: TJclLocationInfo): Boolean; virtual; abstract;
+    function GetAddress(const UnitName, ProcName: string): Pointer; virtual; abstract;
     property Module: HMODULE read FModule;
     property FileName: TFileName read GetFileName;
     property ModuleCodeSize: SizeInt read FModuleCodeSize;
@@ -489,7 +497,7 @@ type
   TJclDebugInfoList = class(TObjectList)
   private
     function GetItemFromModule(const Module: HMODULE): TJclDebugInfoSource;
-    function GetItems(Index: Integer): TJclDebugInfoSource;
+    function GetItems(Index: TJclListSize): TJclDebugInfoSource;
   protected
     function CreateDebugInfo(const Module: HMODULE): TJclDebugInfoSource;
   public
@@ -502,7 +510,7 @@ type
     class procedure NeedInfoSourceClassList;
     function GetLocationInfo(const Addr: Pointer; out Info: TJclLocationInfo): Boolean;
     property ItemFromModule[const Module: HMODULE]: TJclDebugInfoSource read GetItemFromModule;
-    property Items[Index: Integer]: TJclDebugInfoSource read GetItems;
+    property Items[Index: TJclListSize]: TJclDebugInfoSource read GetItems;
   end;
 
   // Various source location implementations
@@ -513,6 +521,7 @@ type
     destructor Destroy; override;
     function InitializeSource: Boolean; override;
     function GetLocationInfo(const Addr: Pointer; out Info: TJclLocationInfo): Boolean; override;
+    function GetAddress(const UnitName, ProcName: string): Pointer; override;
   end;
 
   TJclDebugInfoBinary = class(TJclDebugInfoSource)
@@ -523,6 +532,7 @@ type
     destructor Destroy; override;
     function InitializeSource: Boolean; override;
     function GetLocationInfo(const Addr: Pointer; out Info: TJclLocationInfo): Boolean; override;
+    function GetAddress(const UnitName, ProcName: string): Pointer; override;
   end;
 
   TJclDebugInfoExports = class(TJclDebugInfoSource)
@@ -538,6 +548,7 @@ type
     destructor Destroy; override;
     function InitializeSource: Boolean; override;
     function GetLocationInfo(const Addr: Pointer; out Info: TJclLocationInfo): Boolean; override;
+    function GetAddress(const UnitName, ProcName: string): Pointer; override;
   end;
 
   {$IFDEF BORLAND}
@@ -547,7 +558,9 @@ type
   public
     destructor Destroy; override;
     function InitializeSource: Boolean; override;
+    procedure GenerateUnmangledNames;
     function GetLocationInfo(const Addr: Pointer; out Info: TJclLocationInfo): Boolean; override;
+    function GetAddress(const UnitName, ProcName: string): Pointer; override;
   end;
   {$ENDIF BORLAND}
 
@@ -559,6 +572,7 @@ type
     class function CleanupDebugSymbols: Boolean;
     function InitializeSource: Boolean; override;
     function GetLocationInfo(const Addr: Pointer; out Info: TJclLocationInfo): Boolean; override;
+    function GetAddress(const UnitName, ProcName: string): Pointer; override;
   end;
 
 // Source location functions
@@ -666,7 +680,9 @@ type
     BaseOfStack: TJclAddr;
     FStackData: PPointer;
     FFramePointer: Pointer;
-    FModuleInfoList: TJclModuleInfoList;
+    {$IFDEF CPU32}
+    FModuleInfoList: TJclModuleInfoList; // used only to validate the addresses of the Win32 stack walk
+    {$ENDIF CPU32}
     FCorrectOnAccess: Boolean;
     FSkipFirstItem: Boolean;
     FDelayedTrace: Boolean;
@@ -676,16 +692,17 @@ type
     {$IFDEF CPU64}
     procedure CaptureBackTrace;
     {$ENDIF CPU64}
-    function GetItems(Index: Integer): TJclStackInfoItem;
-    function NextStackFrame(var StackFrame: PStackFrame; var StackInfo: TStackInfo): Boolean;
+    function GetItems(Index: TJclListSize): TJclStackInfoItem;
     procedure StoreToList(const StackInfo: TStackInfo);
+    {$IFDEF CPU32}
+    // Win32 stack walk. Win64 uses CaptureBackTrace, which needs neither these nor the modules list.
+    function NextStackFrame(var StackFrame: PStackFrame; var StackInfo: TStackInfo): Boolean;
     procedure TraceStackFrames;
     procedure TraceStackRaw;
-    {$IFDEF CPU32}
     procedure DelayStoreStack;
-    {$ENDIF CPU32}
     function ValidCallSite(CodeAddr: TJclAddr; out CallInstructionSize: Cardinal): Boolean;
     function ValidStackAddr(StackAddr: TJclAddr): Boolean;
+    {$ENDIF CPU32}
     function GetCount: Integer;
     procedure CorrectOnAccess(ASkipFirstItem: Boolean);
   public
@@ -703,7 +720,7 @@ type
       IncludeAddressOffset: Boolean = False; IncludeStartProcLineOffset: Boolean = False;
       IncludeVAddress: Boolean = False);
     property DelayedTrace: Boolean read FDelayedTrace;
-    property Items[Index: Integer]: TJclStackInfoItem read GetItems; default;
+    property Items[Index: TJclListSize]: TJclStackInfoItem read GetItems; default;
     property IgnoreLevels: Integer read FIgnoreLevels;
     property Count: Integer read GetCount;
     property Raw: Boolean read FRaw;
@@ -800,13 +817,13 @@ type
   TJclExceptFrameList = class(TJclStackBaseList)
   private
     FIgnoreLevels: Integer;
-    function GetItems(Index: Integer): TJclExceptFrame;
+    function GetItems(Index: TJclListSize): TJclExceptFrame;
   protected
     function AddFrame(AFrame: PExcFrame): TJclExceptFrame;
   public
     constructor Create(AIgnoreLevels: Integer);
     procedure TraceExceptionFrames;
-    property Items[Index: Integer]: TJclExceptFrame read GetItems;
+    property Items[Index: TJclListSize]: TJclExceptFrame read GetItems;
     property IgnoreLevels: Integer read FIgnoreLevels write FIgnoreLevels;
   end;
 
@@ -877,7 +894,7 @@ type
     destructor Destroy; override;
     function AddStackListToLocationInfoList(ThreadID: DWORD; AList: TJclLocationInfoList): Boolean;
     procedure RegisterThread(Thread: TThread; const ThreadName: string);
-    procedure RegisterThreadID(AThreadID: DWORD);
+    procedure RegisterThreadID(AThreadID: DWORD; const ThreadName: string = '');
     procedure UnregisterThread(Thread: TThread);
     procedure UnregisterThreadID(AThreadID: DWORD);
     property Lock: TJclCriticalSection read FLock;
@@ -1291,7 +1308,7 @@ begin
     Add(Result);
 end;
 
-function TJclModuleInfoList.GetItems(Index: Integer): TJclModuleInfo;
+function TJclModuleInfoList.GetItems(Index: TJclListSize): TJclModuleInfo;
 begin
   Result := TJclModuleInfo(Get(Index));
 end;
@@ -1875,6 +1892,80 @@ begin
     Result := Addr;
 end;
 
+procedure TJclMapScanner.BuildSourceNames;
+var
+  i, LCount, LSegIndex, LLastSegIndex, LNameEnd: Integer;
+  LPCurrentLine: PJclMapLineNumber;
+  LPMapProcName: PJclMapProcName;
+  LPLastSourceName: PJclMapString;
+  LLastName, LName, LUnitName: string;
+begin
+  LCount := 0;
+  LLastSegIndex := Low(Integer);
+  LPLastSourceName := nil;
+
+  for i := 0 to High(FLineNumbers) do
+  begin
+    LPCurrentLine := @FLineNumbers[i];
+
+    if LPCurrentLine.SourceName = nil then
+      Continue;
+
+    // SourceNameFromAddr rejects an entry that starts in another unit, so a crossing needs an entry
+    // of its own even when the source file has not changed.}
+    LSegIndex := IndexOfSegment(LPCurrentLine.VA);
+    if LSegIndex = LLastSegIndex then
+    begin
+      // One block shares one pointer, so this skips most line numbers without converting anything.
+      // Separate blocks for the same file need the name comparison.}
+      if LPCurrentLine.SourceName = LPLastSourceName then
+        Continue;
+
+      LName := MapStringToStr(LPCurrentLine.SourceName);
+      if LName = LLastName then
+      begin
+        LPLastSourceName := LPCurrentLine.SourceName;
+        Continue;
+      end;
+    end
+    else
+      LName := MapStringToStr(LPCurrentLine.SourceName);
+
+    // A unit's line numbers end one past its last instruction, which is the next unit's first address,
+    // so two units can claim one address and the sort does not order them - the segment does.  UnitName
+    // points at a "<unit>(<source file>) segment <section>" heading here rather than at a segment line,
+    // hence the manual split.
+    LUnitName := MapStringToStr(LPCurrentLine.UnitName);
+    LNameEnd := Pos('(', LUnitName);
+    if LNameEnd > 0 then
+      SetLength(LUnitName, LNameEnd - 1);
+    if (LCount > 0) and (FSourceNames[LCount - 1].VA = LPCurrentLine.VA) then
+    begin
+      if (LSegIndex < 0) or (LUnitName <> MapStringCacheToModuleName(FSegments[LSegIndex].UnitName)) then
+        Continue;
+
+      Dec(LCount);
+    end;
+
+    LLastSegIndex := LSegIndex;
+    LPLastSourceName := LPCurrentLine.SourceName;
+    LLastName := LName;
+
+    if LCount >= Length(FSourceNames) then
+      SetLength(FSourceNames, LCount * 2 + 256);
+
+    LPMapProcName := @FSourceNames[LCount];
+    LPMapProcName.Segment := LPCurrentLine.Segment;
+    LPMapProcName.VA := LPCurrentLine.VA;
+    LPMapProcName.ProcName.RawValue := LPLastSourceName;
+    LPMapProcName.ProcName.CachedValue := LName;
+
+    Inc(LCount);
+  end;
+
+  SetLength(FSourceNames, LCount);
+end;
+
 class function TJclMapScanner.MapStringCacheToFileName(
   var MapString: TJclMapStringCache): string;
 begin
@@ -1980,7 +2071,7 @@ end;
 
 procedure TJclMapScanner.LineNumbersItem(LineNumber: Integer; const Address: TJclMapAddress);
 var
-  SegIndex, C: Integer;
+  SegIndex: Integer;
   VA: DWORD;
   Added: Boolean;
 begin
@@ -2011,17 +2102,9 @@ begin
     FLineNumbers[FLineNumbersCnt].VA := VA;
     FLineNumbers[FLineNumbersCnt].LineNumber := LineNumber;
     FLineNumbers[FLineNumbersCnt].UnitName := FCurrentUnitName;
+    FLineNumbers[FLineNumbersCnt].SourceName := FCurrentUnitFileName;
     Inc(FLineNumbersCnt);
     Added := True;
-    if FNewUnitFileName <> nil then
-    begin
-      C := Length(FSourceNames);
-      SetLength(FSourceNames, C + 1);
-      FSourceNames[C].Segment := FSegmentClasses[SegIndex].Segment;
-      FSourceNames[C].VA := VA;
-      FSourceNames[C].ProcName.RawValue := FNewUnitFileName;
-      FNewUnitFileName := nil;
-    end;
     Break;
   end;
   if not Added then
@@ -2030,7 +2113,7 @@ end;
 
 procedure TJclMapScanner.LineNumberUnitItem(UnitName, UnitFileName: PJclMapString);
 begin
-  FNewUnitFileName := UnitFileName;
+  FCurrentUnitFileName := UnitFileName;
   FCurrentUnitName := UnitName;
 end;
 
@@ -2283,7 +2366,7 @@ begin
   if FProcNames <> nil then
     SortProcNames(PJclMapProcNameArray(FProcNames), 0, Length(FProcNames) - 1);
   SortDynArray(FSegments, SizeOf(FSegments[0]), Sort_MapSegment);
-  SortDynArray(FSourceNames, SizeOf(FSourceNames[0]), Sort_MapProcName);
+  BuildSourceNames;
 end;
 
 procedure TJclMapScanner.SegmentItem(const Address: TJclMapAddress; Len: Integer;
@@ -2328,6 +2411,26 @@ begin
     I := IndexOfSegment(Addr);
     if I <> -1 then
       Result := MapStringCacheToFileName(FSegments[I].UnitName);
+  end;
+end;
+
+function TJclMapScanner.VAFromUnitAndProcName(const UnitName, ProcName: string): DWORD;
+var
+  I: Integer;
+  QualifiedName: string;
+begin
+  Result := 0;
+  if (UnitName = '') or (ProcName = '') then
+    Exit;
+  QualifiedName := UnitName + '.' + ProcName;
+
+  for I := Low(FProcNames) to High(FProcNames) do
+  begin
+    if CompareText(MapStringCacheToStr(FProcNames[I].ProcName, True), QualifiedName) = 0 then
+    begin
+      Result := FProcNames[i].VA;
+      Break;
+    end;
   end;
 end;
 
@@ -2599,7 +2702,13 @@ var
     I: Integer;
   begin
     for I := Low(ImageSectionHeaders) to High(ImageSectionHeaders) do
-      ImageSectionHeaders[I].PointerToRawData := ImageSectionHeaders[I].PointerToRawData + AOffset;
+    begin
+      // Sections with no raw data on disk (e.g. .bss, .tls) have PointerToRawData = 0
+      // and must keep it. Only shift sections that actually have raw data, otherwise
+      // they end up with a bogus non-zero file offset.
+      if ImageSectionHeaders[I].PointerToRawData <> 0 then
+        ImageSectionHeaders[I].PointerToRawData := ImageSectionHeaders[I].PointerToRawData + AOffset;
+    end;
   end;
 
   procedure FillZeros(AStream: TStream; ACount: Integer);
@@ -2665,13 +2774,20 @@ var
       raise EJclPeImageError.CreateRes(@SWriteError);
   end;
 
-  procedure CheckHeadersSpace(AStream: TStream);
+  procedure AdjustHeadersSpace(AStream: TStream; AFileAlignment: DWORD; var ASizeOfHeaders: DWORD);
   begin
     if ImageSectionHeaders[0].PointerToRawData < ImageSectionHeadersPosition +
        (SizeOf(TImageSectionHeader) * (Length(ImageSectionHeaders) + 1)) then
     begin
-      MoveData(AStream, ImageSectionHeaders[0].PointerToRawData, NtHeaders64.OptionalHeader.FileAlignment);
-      MovePointerToRawData(NtHeaders64.OptionalHeader.FileAlignment);
+      MoveData(AStream, ImageSectionHeaders[0].PointerToRawData, AFileAlignment);
+      MovePointerToRawData(AFileAlignment);
+
+      // The header area was grown by one FileAlignment block to make room for the new
+      // section header. SizeOfHeaders must grow with it; otherwise the section table
+      // extends past SizeOfHeaders and the first section's raw data no longer starts at
+      // SizeOfHeaders. The Windows loader tolerates that, but strict PE validators
+      // (e.g. signtool) reject the image with ERROR_BAD_EXE_FORMAT (0x800700C1).
+      Inc(ASizeOfHeaders, AFileAlignment);
       WriteSectionHeaders(AStream, ImageSectionHeadersPosition);
     end;
   end;
@@ -2727,6 +2843,9 @@ begin
               Exit;
             end;
 
+            // Make room for an additional section header (and grow SizeOfHeaders) if needed
+            AdjustHeadersSpace(ImageStream, NtHeaders32.OptionalHeader.FileAlignment, NtHeaders32.OptionalHeader.SizeOfHeaders);
+
             JclDebugSectionPosition := ImageSectionHeadersPosition + (SizeOf(ImageSectionHeaders[0]) * Length(ImageSectionHeaders));
             LastSection := @ImageSectionHeaders[High(ImageSectionHeaders)];
 
@@ -2769,8 +2888,8 @@ begin
               Exit;
             end;
 
-            // Check if there is enough space for additional header
-            CheckHeadersSpace(ImageStream);
+            // Make room for an additional section header (and grow SizeOfHeaders) if needed
+            AdjustHeadersSpace(ImageStream, NtHeaders64.OptionalHeader.FileAlignment, NtHeaders64.OptionalHeader.SizeOfHeaders);
 
             JclDebugSectionPosition := ImageSectionHeadersPosition + (SizeOf(ImageSectionHeaders[0]) * Length(ImageSectionHeaders));
             LastSection := @ImageSectionHeaders[High(ImageSectionHeaders)];
@@ -2825,6 +2944,13 @@ begin
   finally
     ImageStream.Free;
   end;
+
+  // Inserting the section invalidated the original PE checksum. Recompute it now that
+  // the exclusive stream is closed (MapAndLoad needs its own handle). Signing tools
+  // rewrite the checksum themselves, but a correct value is expected by some loaders
+  // and validators.
+  if Result then
+    PeUpdateCheckSum(ExecutableFileName);
 end;
 
 //=== { TJclBinDebugGenerator } ==============================================
@@ -3041,15 +3167,9 @@ begin
     for I := 0 to Length(FSourceNames) - 1 do
       if IsSegmentStored(FSourceNames[I].Segment) then
       begin
-        // FSourceNames[] is sorted by VA, so if the source file name is the same as the previous
-        // we don't need to store it because the VA will be matched by the previous entry.
-        // This removes a lot of "Generics.Collections.pas" entries.
         S := MapStringCacheToStr(FSourceNames[I].ProcName);
-        if (I = 0) or (FSourceNames[I - 1].ProcName.CachedValue <> S) then
-        begin
-          WriteValueOfs(FSourceNames[I].VA, L1);
-          WriteValueOfs(AddWord(S), L2);
-        end;
+        WriteValueOfs(FSourceNames[I].VA, L1);
+        WriteValueOfs(AddWord(S), L2);
       end;
     WriteValue(MaxInt);
 
@@ -3123,10 +3243,11 @@ end;
 
 //=== { TJclBinDebugScanner } ================================================
 
-constructor TJclBinDebugScanner.Create(AStream: TCustomMemoryStream; CacheData: Boolean);
+constructor TJclBinDebugScanner.Create(AStream: TCustomMemoryStream; CacheData, CacheProcNames: Boolean);
 begin
   inherited Create;
   FCacheData := CacheData;
+  FCacheProcNames := CacheProcNames;
   FStream := AStream;
   CheckFormat;
 end;
@@ -3199,6 +3320,18 @@ begin
       FProcNames[C].Addr := CurrAddr;
       FProcNames[C].FirstWord := FirstWord;
       FProcNames[C].SecondWord := SecondWord;
+      if FCacheProcNames then
+      begin
+        if (FirstWord <> 0) and (SecondWord <> 0) then
+          FProcNames[C].Text := DataToStr(FirstWord) + '.' + DataToStr(SecondWord)
+        else if FirstWord <> 0 then
+          FProcNames[C].Text := DataToStr(FirstWord)
+        else
+          FProcNames[C].Text := '';
+      end
+      else
+        FProcNames[C].Text := '';
+
       Inc(C);
     end;
     SetLength(FProcNames, C);
@@ -3478,24 +3611,81 @@ begin
   begin
     Inc(StartAddr, Value);
     if Addr < StartAddr then
-    begin
-      if ItemAddr < ModuleStartAddr then
-        Name := 0
-      else
-        Found := True;
       Break;
-    end
-    else
-    begin
-      ItemAddr := StartAddr;
-      ReadValue(P, Value);
-      Inc(Name, Value);
-    end;
+    ItemAddr := StartAddr;
+    ReadValue(P, Value);
+    Inc(Name, Value);
+    Found := True;
   end;
-  if Found then
+  if Found and (ItemAddr >= ModuleStartAddr) then
     Result := DataToStr(Name)
   else
     Result := '';
+end;
+
+function TJclBinDebugScanner.VAFromUnitAndProcName(const UnitName, ProcName: string): DWORD;
+var
+  P: Pointer;
+  VA: DWORD;
+  I, Value: Integer;
+  FirstWord, SecondWord: Integer;
+  QualifiedName, S: string;
+begin
+  Result := 0;
+  if (UnitName = '') or (ProcName = '') then
+    Exit;
+  QualifiedName := UnitName + '.' + ProcName;
+
+  if FCacheData then
+  begin
+    CacheProcNames;
+    for I := Low(FProcNames) to High(FProcNames) do
+    begin
+      if FProcNames[I].Text <> '' then
+        S := FProcNames[I].Text
+      else
+      begin
+        if FProcNames[I].FirstWord = 0 then
+          Continue;
+        if (FProcNames[I].FirstWord <> 0) and (FProcNames[I].SecondWord <> 0) then
+          FProcNames[I].Text := DataToStr(FProcNames[I].FirstWord ) + '.' + DataToStr(FProcNames[I].SecondWord)
+        else if FProcNames[I].FirstWord <> 0 then
+          FProcNames[I].Text := DataToStr(FProcNames[I].FirstWord)
+        else
+          FProcNames[I].Text := '';
+      end;
+      if CompareText(FProcNames[I].Text, QualifiedName) = 0 then
+      begin
+        Result := FProcNames[i].Addr;
+        Break;
+      end;
+    end;
+  end
+  else
+  begin
+    P := MakePtr(PJclDbgHeader(FStream.Memory)^.Symbols);
+    VA := 0;
+    FirstWord := 0;
+    SecondWord := 0;
+    while ReadValue(P, Value) do
+    begin
+      Inc(VA, Value);
+      ReadValue(P, Value);
+      Inc(FirstWord, Value);
+      ReadValue(P, Value);
+      Inc(SecondWord, Value);
+      if FirstWord = 0 then
+        Continue;
+      S := DataToStr(FirstWord);
+      if SecondWord <> 0 then
+        S := S + '.' + DataToStr(SecondWord);
+      if CompareText(S, QualifiedName) = 0 then
+      begin
+        Result := VA;
+        Break;
+      end;
+    end;
+  end;
 end;
 
 //=== { TJclLocationInfoEx } =================================================
@@ -3812,6 +4002,11 @@ begin
   Result := DWORD(TJclAddr(Addr) - TJclAddr(FModule) - ModuleCodeOffset);
 end;
 
+function TJclDebugInfoSource.AddrFromVA(const VA: DWORD): Pointer;
+begin
+  Result := Pointer(TJclAddr(VA) + TJclAddr(FModule) + ModuleCodeOffset);
+end;
+
 //=== { TJclDebugInfoList } ==================================================
 
 var
@@ -3872,7 +4067,7 @@ begin
   end;
 end;
 
-function TJclDebugInfoList.GetItems(Index: Integer): TJclDebugInfoSource;
+function TJclDebugInfoList.GetItems(Index: TJclListSize): TJclDebugInfoSource;
 begin
   Result := TJclDebugInfoSource(Get(Index));
 end;
@@ -3964,6 +4159,16 @@ begin
   end;
 end;
 
+function TJclDebugInfoMap.GetAddress(const UnitName, ProcName: string): Pointer;
+var
+  VA: DWORD;
+begin
+  Result := nil;
+  VA := FScanner.VAFromUnitAndProcName(UnitName, ProcName);
+  if VA <> 0 then
+    Result := AddrFromVA(VA);
+end;
+
 function TJclDebugInfoMap.InitializeSource: Boolean;
 var
   MapFileName: TFileName;
@@ -4004,6 +4209,16 @@ begin
   end;
 end;
 
+function TJclDebugInfoBinary.GetAddress(const UnitName, ProcName: string): Pointer;
+var
+  VA: DWORD;
+begin
+  Result := nil;
+  VA := FScanner.VAFromUnitAndProcName(UnitName, ProcName);
+  if VA <> 0 then
+    Result := AddrFromVA(VA);
+end;
+
 function TJclDebugInfoBinary.InitializeSource: Boolean;
 var
   JdbgFileName: TFileName;
@@ -4025,7 +4240,7 @@ begin
   end;
   if Result then
   begin
-    FScanner := TJclBinDebugScanner.Create(FStream, True);
+    FScanner := TJclBinDebugScanner.Create(FStream, True, False);
     Result := FScanner.ValidFormat and
       (not VerifyFileName or FScanner.IsModuleNameValid(FileName));
   end;
@@ -4146,6 +4361,59 @@ begin
   end;
 end;
 
+function TJclDebugInfoExports.GetAddress(const UnitName, ProcName: string): Pointer;
+var
+  I, BasePos: Integer;
+  Desc: TJclBorUmDescription;
+  RawName: Boolean;
+  ItemUnitName: string;
+  Unmangled: string;
+begin
+  Result := nil;
+  {$IFDEF BORLAND}
+  RawName := not FImage.IsPackage;
+  {$ENDIF BORLAND}
+  {$IFDEF FPC}
+  RawName := True;
+  {$ENDIF FPC}
+  with FImage.ExportList do
+  begin
+//    SortList(esAddress, False);
+    for I := 0 to Count - 1 do
+    begin
+      if RawName then
+      begin
+        ItemUnitName := '';
+        Unmangled := Items[I].Name;
+      end
+      else
+      begin
+        case PeBorUnmangleName(Items[I].Name, Unmangled, Desc, BasePos) of
+          urOk:
+            begin
+              ItemUnitName := Copy(Unmangled, 1, BasePos - 2);
+              if not (Desc.Kind in [skRTTI, skVTable]) then
+              begin
+                Unmangled := Copy(Unmangled, BasePos, Length(Unmangled));
+                if smLinkProc in Desc.Modifiers then
+                  Unmangled := '@' + Unmangled;
+              end;
+            end;
+
+          urNotMangled:
+            Unmangled := Items[I].Name;
+        end;
+      end;
+
+      if ((ItemUnitName = '') or (CompareStr(ItemUnitName, UnitName) = 0)) and (CompareStr(Unmangled, ProcName) = 0) then
+      begin
+        Result := AddrFromVA(Items[I].Address);
+        Break;
+      end;
+    end;
+  end;
+end;
+
 function TJclDebugInfoExports.InitializeSource: Boolean;
 begin
   {$IFDEF BORLAND}
@@ -4187,6 +4455,16 @@ begin
     end;
 end;
 
+function TJclDebugInfoTD32.GetAddress(const UnitName, ProcName: string): Pointer;
+var
+  VA: DWORD;
+begin
+  Result := nil;
+  VA := FImage.TD32Scanner.VAFromUnitAndProcName(UnitName, ProcName);
+  if VA <> 0 then
+    Result := AddrFromVA(VA);
+end;
+
 function TJclDebugInfoTD32.InitializeSource: Boolean;
 begin
   FImage := TJclPeBorTD32Image.Create(True);
@@ -4196,6 +4474,11 @@ begin
   except
     Result := False;
   end;
+end;
+
+procedure TJclDebugInfoTD32.GenerateUnmangledNames;
+begin
+  FImage.TD32Scanner.GenerateUnmangledNames;
 end;
 
 {$ENDIF BORLAND}
@@ -4482,6 +4765,16 @@ begin
       Info.OffsetFromLineNumber := Displacement;
     end;
   end;
+end;
+
+function TJclDebugInfoSymbols.GetAddress(const UnitName, ProcName: string): Pointer;
+var
+  VA: DWORD;
+begin
+  Result := nil;
+  VA := 0; // FScanner.VAFromUnitAndProcName(UnitName, ProcName);
+  if VA <> 0 then
+    Result := AddrFromVA(VA);
 end;
 
 function TJclDebugInfoSymbols.InitializeSource: Boolean;
@@ -5364,7 +5657,9 @@ var
   TBI: THREAD_BASIC_INFORMATION;
   ReturnedLength: ULONG;
 begin
+  {$IFNDEF SUPPORTS_NORETURN}
   Result := 0;
+  {$ENDIF ~SUPPORTS_NORETURN}
   ReturnedLength := 0;
   if (NtQueryInformationThread(ThreadHandle, ThreadBasicInformation, @TBI, SizeOf(TBI), @ReturnedLength) < $80000000) and
      (ReturnedLength = SizeOf(TBI)) then
@@ -5487,7 +5782,11 @@ begin
   else
     TopOfStack := TJclAddr(ATopOfStack);
 
+  {$IFDEF CPU32}
+  // Without stStaticModuleList this enumerates all the modules of the process at every stack list:
+  // Win64 must not pay for it, because CaptureBackTrace does not use it.
   FModuleInfoList := GlobalModulesList.CreateModulesList;
+  {$ENDIF CPU32}
   if AFirstCaller <> nil then
   begin
     Item := TJclStackInfoItem.Create;
@@ -5512,41 +5811,91 @@ destructor TJclStackInfoList.Destroy;
 begin
   if Assigned(FStackData) then
     FreeMem(FStackData);
+  {$IFDEF CPU32}
   GlobalModulesList.FreeModulesList(FModuleInfoList);
+  {$ENDIF CPU32}
   inherited Destroy;
   if (InterlockedDecrement(GlobalStackListLiveCount) = 0) and JclDebugFinalized then
     FreeJclDebugGlobals;
 end;
 
 {$IFDEF CPU64}
+procedure RtlCaptureContext(AContextRecord: PContext); stdcall; external kernel32 name 'RtlCaptureContext';
+function RtlLookupFunctionEntry(AControlPc: DWORD64; var AImageBase: DWORD64; AHistoryTable: Pointer): Pointer; stdcall;
+  external kernel32 name 'RtlLookupFunctionEntry';
+function RtlVirtualUnwind(AHandlerType: DWORD; AImageBase, AControlPc: DWORD64; AFunctionEntry: Pointer;
+  AContextRecord: PContext; var AHandlerData: Pointer; var AEstablisherFrame: DWORD64;
+  AContextPointers: Pointer): Pointer; stdcall; external kernel32 name 'RtlVirtualUnwind';
+
+// Returns the lowest address of the current thread's committed stack (NT_TIB64.StackLimit), as GetStackTop returns
+// its base.
+function GetStackLimit: DWORD64;
+asm
+        MOV     RAX, GS:[ABS 16]
+end;
+
+// The frames are walked here with RtlVirtualUnwind rather than with CaptureStackBackTrace, which ends the stack at the
+// first instruction pointer of 0.  A call through a nil pointer (an "Execution of address 0" access violation) leaves
+// exactly that:  Unwinding the exception dispatcher's frame restores the faulting context, whose RIP is 0, so the
+// trace stopped at KiUserExceptionDispatcher and lost every frame of the code that made the call.  An instruction
+// pointer without unwind information, such as 0 or any address outside the loaded modules, is taken to be in a leaf
+// function, whose return address is at the top of the stack, which is also what Windows does for one that is not 0.
 procedure TJclStackInfoList.CaptureBackTrace;
 const
-  InternalSkipFrames = 1; // skip this method
+  CMaxFrames = 128;
+  UNW_FLAG_NHANDLER = 0;
 var
-  BackTrace: array [0..127] of Pointer;
-  MaxFrames: Integer;
-  Hash: DWORD;
-  I: Integer;
-  StackInfo: TStackInfo;
-  CapturedFramesCount: Word;
+  LContextBuffer: array[0..SizeOf(TContext) + 15] of Byte;
+  LPContext: PContext;
+  LStackBase, LStackLimit, LImageBase, LEstablisherFrame, LReturnAddress: DWORD64;
+  LFunctionEntry, LHandlerData: Pointer;
+  LStep, LLevel: Integer;
+  LStackInfo: TStackInfo;
 begin
-  if JclCheckWinVersion(6, 0) then
-    MaxFrames := Length(BackTrace)
-  else
-  begin
-    // For XP and 2003 sum of FramesToSkip and FramesToCapture must be lower than 63
-    MaxFrames := 62 - InternalSkipFrames;
-  end;
+  // RtlCaptureContext requires a 16 byte aligned context record, which a local record is not guaranteed to be.
+  LPContext := PContext((TJclAddr(@LContextBuffer) + 15) and not TJclAddr(15));
+  RtlCaptureContext(LPContext);
 
-  ResetMemory(BackTrace, SizeOf(BackTrace));
-  CapturedFramesCount := CaptureStackBackTrace(InternalSkipFrames, MaxFrames, @BackTrace, Hash);
+  LStackBase := GetStackTop;
+  LStackLimit := GetStackLimit;
 
-  ResetMemory(StackInfo, SizeOf(StackInfo));
-  for I := 0 to CapturedFramesCount - 1 do
+  ResetMemory(LStackInfo, SizeOf(LStackInfo));
+  // The first unwind leaves this method, so the first address stored is the return address into the caller.  It is
+  // level 1, as CaptureStackBackTrace numbered it, so that IgnoreLevels skips the same frames as before.
+  LLevel := 1;
+  for LStep := 1 to CMaxFrames do
   begin
-    StackInfo.CallerAddr := TJclAddr(BackTrace[I]);
-    StackInfo.Level := I;
-    StoreToList(StackInfo); // skips all frames with a level less than "IgnoreLevels"
+    LFunctionEntry := RtlLookupFunctionEntry(LPContext.Rip, LImageBase, nil);
+    if LFunctionEntry <> nil then
+    begin
+      RtlVirtualUnwind(UNW_FLAG_NHANDLER, LImageBase, LPContext.Rip, LFunctionEntry, LPContext, LHandlerData,
+        LEstablisherFrame, nil);
+    end
+    else
+    begin
+      if (LPContext.Rsp < LStackLimit) or (LPContext.Rsp + SizeOf(DWORD64) > LStackBase) then
+        Break;
+      LPContext.Rip := PDWORD64(LPContext.Rsp)^;
+      Inc(LPContext.Rsp, SizeOf(DWORD64));
+    end;
+
+    // RIP 0 normally ends the stack, but after a call through a nil pointer the return address into the caller is at
+    // the top of the stack, and the next step takes it from there.  Anything there that is not an address in code with
+    // unwind information means the stack has ended.
+    if LPContext.Rip = 0 then
+    begin
+      if (LPContext.Rsp < LStackLimit) or (LPContext.Rsp + SizeOf(DWORD64) > LStackBase) then
+        Break;
+      LReturnAddress := PDWORD64(LPContext.Rsp)^;
+      if (LReturnAddress = 0) or (RtlLookupFunctionEntry(LReturnAddress, LImageBase, nil) = nil) then
+        Break;
+      Continue;
+    end;
+
+    LStackInfo.CallerAddr := TJclAddr(LPContext.Rip);
+    LStackInfo.Level := LLevel;
+    StoreToList(LStackInfo); // skips all frames with a level less than "IgnoreLevels"
+    Inc(LLevel);
   end;
 end;
 {$ENDIF CPU64}
@@ -5557,10 +5906,13 @@ begin
   begin
     FInStackTracing := True;
     try
+      {$IFDEF CPU32}
+      // FStackData is assigned only by DelayStoreStack, which exists only in Win32
       if Raw then
         TraceStackRaw
       else
         TraceStackFrames;
+      {$ENDIF CPU32}
       if FCorrectOnAccess then
         CorrectExceptStackListTop(Self, FSkipFirstItem);
     finally
@@ -5603,12 +5955,13 @@ begin
   end;
 end;
 
-function TJclStackInfoList.GetItems(Index: Integer): TJclStackInfoItem;
+function TJclStackInfoList.GetItems(Index: TJclListSize): TJclStackInfoItem;
 begin
   ForceStackTracing;
   Result := TJclStackInfoItem(Get(Index));
 end;
 
+{$IFDEF CPU32}
 function TJclStackInfoList.NextStackFrame(var StackFrame: PStackFrame; var StackInfo: TStackInfo): Boolean;
 var
   CallInstructionSize: Cardinal;
@@ -5665,6 +6018,7 @@ begin
   end;
   Result := False;
 end;
+{$ENDIF CPU32}
 
 procedure TJclStackInfoList.StoreToList(const StackInfo: TStackInfo);
 var
@@ -5679,6 +6033,7 @@ begin
   end;
 end;
 
+{$IFDEF CPU32}
 procedure TJclStackInfoList.TraceStackFrames;
 var
   StackFrame: PStackFrame;
@@ -5990,7 +6345,7 @@ begin
       Size := CheckStackAddressValidation(ProcAddr, CallAddr, {var} LocalVarStackOffset, {var} EspChangeFound);
     Inc(ProcAddr, Size);
 
-    ParseEspChange(ProcAddr, CallAddr, LocalVarStackOffset, {var} EspChangeFound);
+    ProcAddr := ParseEspChange(ProcAddr, CallAddr, LocalVarStackOffset, {var} EspChangeFound);
   end
   else
   begin
@@ -6001,21 +6356,65 @@ begin
     ProcAddr := ParseEspChange(ProcAddr, CallAddr, LocalVarStackOffset, {var} EspChangeFound);
 
     // If we have a stackframe, then the compiler saves the registers after allocating stack variables.
-    ParseSaveRegisters(ProcAddr, CallAddr, {var} RegisterStackOffset);
+    ProcAddr := ParseSaveRegisters(ProcAddr, CallAddr, {var} RegisterStackOffset);
   end;
 
-  ProcAddr := CallAddr;
+  // Find not closed try/finally/except blocks and add them the LocalVarStackOffset
+  while (ProcAddr < CallAddr) and (ProcAddr < ModuleEndAddr) do
+  begin
+    // fast forward find for XOR EAX,EAX
+    while (ProcAddr < CallAddr) and (ProcAddr < ModuleEndAddr) and (PByteArray(ProcAddr)[0] <> $33) do
+      Inc(ProcAddr);
+
+    P := PByteArray(ProcAddr);
+    // Find all occurrences above the CallAddr and add to LocalVarStackOffset (3*PointerSize)
+    // "try"
+    // 33C0             xor eax,eax
+    // 55               push ebp
+    // 68E9E05000       push $0050e0e9
+    // 64FF30           push dword ptr fs:[eax]
+    // 648920           mov fs:[eax],esp
+    if (ProcAddr + 13 < CallAddr) and
+       (P[0] = $33) and (P[1] = $C0) and
+       (P[2] = $55) and
+       (P[3] = $68) and
+       (P[8] = $64) and (P[9] = $FF) and (P[10] = $30) and
+       (P[11] = $64) and (P[12] = $89) and (P[13] = $20) then
+    begin
+      Inc(LocalVarStackOffset, 3 * PointerSize);
+    end
+    // "finally"/"except"
+    // Find all occurrences above the CallAddr and substract from LocalVarStackOffset (3*PointerSize)
+    // 33C0             xor eax,eax
+    // 5A               pop edx
+    // 59               pop ecx
+    // 59               pop ecx
+    // 648910           mov fs:[eax],edx
+    else if (ProcAddr + 7 < CallAddr) and
+       (P[0] = $33) and (P[1] = $C0) and
+       (P[2] = $5A) and
+       (P[3] = $59) and
+       (P[4] = $59) and
+       (P[5] = $64) and (P[6] = $89) and (P[7] = $10) then
+    begin
+      Dec(LocalVarStackOffset, 3 * PointerSize);
+    end;
+
+    Inc(ProcAddr);
+  end;
+
 
   // Find the epilog to obtain the ParamStackOffset (would be much easier and less guess work
   // if we knew the exact function's end address)
+  ProcAddr := CallAddr;
   while ProcAddr < ModuleEndAddr do
   begin
     // fast forward find for RET / RET imm16
     while (ProcAddr < ModuleEndAddr) and not (PByteArray(ProcAddr)[0] in [$C3, $C2]) do
       Inc(ProcAddr);
 
-    // We may have found the RET of a finally clause
     P := PByteArray(ProcAddr);
+    // We may have found the RET of a finally clause
     if (ProcAddr + 7 < ModuleEndAddr) and // skip "finally" code
        (P[0] = $C3) and                            // C3               ret
        (P[1] = $E9) and                            // E91821FAFF       jmp @HandleFinally
@@ -6030,102 +6429,99 @@ begin
     begin
       Inc(ProcAddr, 11);
     end
-    else
+    else if (P[0] = $C3) or ((P[0] = $C2) and (ProcAddr + 3 < ModuleEndAddr)) then
     begin
-      if (P[0] = $C3) or ((P[0] = $C2) and (ProcAddr + 3 < ModuleEndAddr)) then
+      EpilogAddr := ProcAddr;
+      PossibleEndFound := False;
+      if StackFrameFound = 1 then
       begin
-        EpilogAddr := ProcAddr;
-        PossibleEndFound := False;
-        if StackFrameFound = 1 then
-        begin
-          // If we have a stackframe, then we verify that the stackframe is cleared to check
-          // if we found a valid "RET"
-          if EspChangeFound then
-            EpilogAddr := EpilogAddr - 3
-          else
-            EpilogAddr := EpilogAddr - 1;
+        // If we have a stackframe, then we verify that the stackframe is cleared to check
+        // if we found a valid "RET"
+        if EspChangeFound then
+          EpilogAddr := EpilogAddr - 3
+        else
+          EpilogAddr := EpilogAddr - 1;
 
-          if EpilogAddr >= CallAddr then
-          begin
-            P := PByteArray(EpilogAddr);
-            if EspChangeFound and
-               (P[0] = $8B) and (P[1] = $E5) and  // 8BE5             mov esp,ebp
-               (P[2] = $5D) then                  // 5D               pop ebp
-            begin
-              Dec(EpilogAddr);
-              PossibleEndFound := True;
-            end
-            else if not EspChangeFound and
-               (P[0] = $5D) then                  // 5D               pop ebp
-            begin
-              Dec(EpilogAddr);
-              PossibleEndFound := True;
-            end;
-          end;
-        end
-        else if StackFrameFound = -1 then
+        if EpilogAddr >= CallAddr then
         begin
-          // If we have a ENTER/LEAVE stackframe, then we verify that the stackframe is cleared
-          // to check if we found a valid "RET"
-          Dec(EpilogAddr);
           P := PByteArray(EpilogAddr);
-          if (EpilogAddr >= CallAddr) and (P[0] = $C9) then  // LEAVE
+          if EspChangeFound and
+             (P[0] = $8B) and (P[1] = $E5) and  // 8BE5             mov esp,ebp
+             (P[2] = $5D) then                  // 5D               pop ebp
+          begin
+            Dec(EpilogAddr);
+            PossibleEndFound := True;
+          end
+          else if not EspChangeFound and
+             (P[0] = $5D) then                  // 5D               pop ebp
           begin
             Dec(EpilogAddr);
             PossibleEndFound := True;
           end;
-        end
-        else
+        end;
+      end
+      else if StackFrameFound = -1 then
+      begin
+        // If we have a ENTER/LEAVE stackframe, then we verify that the stackframe is cleared
+        // to check if we found a valid "RET"
+        Dec(EpilogAddr);
+        P := PByteArray(EpilogAddr);
+        if (EpilogAddr >= CallAddr) and (P[0] = $C9) then  // LEAVE
         begin
-          // If we have no stackframe, then we can't verify the validity of the "RET" here
-          EpilogAddr := EpilogAddr - 1;
+          Dec(EpilogAddr);
           PossibleEndFound := True;
+        end;
+      end
+      else
+      begin
+        // If we have no stackframe, then we can't verify the validity of the "RET" here
+        EpilogAddr := EpilogAddr - 1;
+        PossibleEndFound := True;
+      end;
+
+      if PossibleEndFound then
+      begin
+        if GetLocationInfo(Pointer(EpilogAddr), EpilogInfo) and
+           (TJclAddr(EpilogInfo.OffsetFromProcName) <> EpilogAddr - TJclAddr(Proc)) then
+        begin
+          // If we didn't find a RET in the same procedure then the analysis failed
+          Exit;
         end;
 
         if PossibleEndFound then
         begin
-          if GetLocationInfo(Pointer(EpilogAddr), EpilogInfo) and
-             (TJclAddr(EpilogInfo.OffsetFromProcName) <> EpilogAddr - TJclAddr(Proc)) then
+          // If we have registers saved on the stack, we can use those to verify if the
+          // found "RET" is valid.
+          RegStackOffset := RegisterStackOffset;
+          if CheckRegisterRestoreBackwards(EpilogAddr, CallAddr, {var} RegStackOffset) then
           begin
-            // If we didn't find a RET in the same procedure then the analysis failed
-            Exit;
-          end;
-
-          if PossibleEndFound then
-          begin
-            // If we have registers saved on the stack, we can use those to verify if the
-            // found "RET" is valid.
-            RegStackOffset := RegisterStackOffset;
-            if CheckRegisterRestoreBackwards(EpilogAddr, CallAddr, {var} RegStackOffset) then
+            if (StackFrameFound = 0) and EspChangeFound then
             begin
-              if (StackFrameFound = 0) and EspChangeFound then
-              begin
-                // If we have local variables (ESP was changed in the prolog) we can use that
-                // information to verify the "RET"
-                EpilogAddr := EpilogAddr - TJclAddr(RegStackOffset) div PointerSize;
-                if not CheckEspChangeBackwards(EpilogAddr, CallAddr) then
-                  PossibleEndFound := False;
-              end;
+              // If we have local variables (ESP was changed in the prolog) we can use that
+              // information to verify the "RET"
+              EpilogAddr := EpilogAddr - TJclAddr(RegStackOffset) div PointerSize;
+              if not CheckEspChangeBackwards(EpilogAddr, CallAddr) then
+                PossibleEndFound := False;
+            end;
 
-              if PossibleEndFound then
+            if PossibleEndFound then
+            begin
+              RegisterStackOffset := RegStackOffset;
+              if PByte(ProcAddr)^ = $C2 then
+                ParamStackOffset := PWord(ProcAddr + 1)^
+              else
               begin
-                RegisterStackOffset := RegStackOffset;
-                if PByte(ProcAddr)^ = $C2 then
-                  ParamStackOffset := PWord(ProcAddr + 1)^
-                else
-                begin
-                  // TODO: if we only have a "RET" at the end we need to look at the call instruction
-                  // if it is followed by a "sub/add esp,xx" for a "cdecl" function. (What if the add/sub
-                  // is for the caller's epilog?)
-                end;
-                Break;
+                // TODO: if we only have a "RET" at the end we need to look at the call instruction
+                // if it is followed by a "sub/add esp,xx" for a "cdecl" function. (What if the add/sub
+                // is for the caller's epilog?)
               end;
+              Break;
             end;
           end;
         end;
       end;
-      Inc(ProcAddr);
     end;
+    Inc(ProcAddr);
   end;
 
   Inc(LocalVarStackOffset, RegisterStackOffset);
@@ -6239,7 +6635,6 @@ begin
   end;
 end;
 
-{$IFDEF CPU32}
 procedure TJclStackInfoList.DelayStoreStack;
 var
   StackPtr: PJclAddr;
@@ -6270,7 +6665,6 @@ begin
   FFramePointer := Pointer(TJclAddr(FFramePointer) + FStackOffset);
   TopOfStack := TopOfStack + FStackOffset;
 end;
-{$ENDIF CPU32}
 
 // Validate that the code address is a valid code site
 //
@@ -6359,10 +6753,12 @@ begin
           // 7 bytes, "CALL NEAR [EAX+EAX+$1234567]" (FF /2) where Reg = 010, Mod = 10 and RM = 100
           CallInstructionSize := 7
         else
+{$IFNDEF CPUX64} //The 9A cp call opcode is not valid in 64-bit mode
         if ((CodeDWORD8 and $0000FF00) = $00009A00) then
           // 7 bytes, "CALL FAR $1234:12345678" (9A ptr16:32)
           CallInstructionSize := 7
         else
+{$ENDIF}
           Result := False;
         // Because we're not doing a complete disassembly, we will potentially report
         // false positives. If there is odd code that uses the CALL 16:32 format, we
@@ -6373,15 +6769,18 @@ begin
     end;
   end;
 end;
+{$ENDIF CPU32}
 
 {$IFNDEF STACKFRAMES_ON}
 {$STACKFRAMES OFF}
 {$ENDIF ~STACKFRAMES_ON}
 
+{$IFDEF CPU32}
 function TJclStackInfoList.ValidStackAddr(StackAddr: TJclAddr): Boolean;
 begin
   Result := (BaseOfStack < StackAddr) and (StackAddr < TopOfStack);
 end;
+{$ENDIF CPU32}
 
 //=== Exception frame info routines ==========================================
 
@@ -6579,7 +6978,7 @@ begin
   Add(Result);
 end;
 
-function TJclExceptFrameList.GetItems(Index: Integer): TJclExceptFrame;
+function TJclExceptFrameList.GetItems(Index: TJclListSize): TJclExceptFrame;
 begin
   Result := TJclExceptFrame(Get(Index));
 end;
@@ -7210,9 +7609,9 @@ begin
   InternalRegisterThread(Thread, Thread.ThreadID, ThreadName);
 end;
 
-procedure TJclDebugThreadList.RegisterThreadID(AThreadID: DWORD);
+procedure TJclDebugThreadList.RegisterThreadID(AThreadID: DWORD; const ThreadName: string);
 begin
-  InternalRegisterThread(nil, AThreadID, '');
+  InternalRegisterThread(nil, AThreadID, ThreadName);
 end;
 
 procedure TJclDebugThreadList.UnregisterThread(Thread: TThread);

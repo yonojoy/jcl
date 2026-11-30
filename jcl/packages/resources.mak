@@ -373,6 +373,44 @@ RESFILES = c6\Jcl.res                               \
            d28\JclVcl.res                           \
            d28\JclVersionControlExpert.res          \
            d28\JclVersionControlExpertDLL.res       \
+           d29\Jcl.res                              \
+           d29\JclBaseExpert.res                    \
+           d29\JclContainers.res                    \
+           d29\JclDebugExpert.res                   \
+           d29\JclDebugExpertDLL.res                \
+           d29\JclFavoriteFoldersExpert.res         \
+           d29\JclFavoriteFoldersExpertDLL.res      \
+           d29\JclProjectAnalysisExpert.res         \
+           d29\JclProjectAnalysisExpertDLL.res      \
+           d29\JclRepositoryExpert.res              \
+           d29\JclRepositoryExpertDLL.res           \
+           d29\JclSIMDViewExpert.res                \
+           d29\JclSIMDViewExpertDLL.res             \
+           d29\JclDeveloperTools.res                \
+           d29\JclStackTraceViewerExpert.res        \
+           d29\JclStackTraceViewerExpertDLL.res     \
+           d29\JclVcl.res                           \
+           d29\JclVersionControlExpert.res          \
+           d29\JclVersionControlExpertDLL.res       \
+           d37\Jcl.res                              \
+           d37\JclBaseExpert.res                    \
+           d37\JclContainers.res                    \
+           d37\JclDebugExpert.res                   \
+           d37\JclDebugExpertDLL.res                \
+           d37\JclFavoriteFoldersExpert.res         \
+           d37\JclFavoriteFoldersExpertDLL.res      \
+           d37\JclProjectAnalysisExpert.res         \
+           d37\JclProjectAnalysisExpertDLL.res      \
+           d37\JclRepositoryExpert.res              \
+           d37\JclRepositoryExpertDLL.res           \
+           d37\JclSIMDViewExpert.res                \
+           d37\JclSIMDViewExpertDLL.res             \
+           d37\JclDeveloperTools.res                \
+           d37\JclStackTraceViewerExpert.res        \
+           d37\JclStackTraceViewerExpertDLL.res     \
+           d37\JclVcl.res                           \
+           d37\JclVersionControlExpert.res          \
+           d37\JclVersionControlExpertDLL.res       \
            d6\Jcl.res                               \
            d6\JclBaseExpert.res                     \
            d6\JclContainers.res                     \
